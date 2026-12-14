@@ -1,10 +1,11 @@
-.venv/
-third_party/
 work/
-unpacked/
 *.bin
+!data/br25loader.bin
+*.exe
 *.asm
 *.mp3
+.venv/
+third_party/
 __pycache__/
 *.pyc
 .DS_Store

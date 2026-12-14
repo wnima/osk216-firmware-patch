@@ -1,108 +1,82 @@
-# OSK216 (JieLi BR25 / AC696N) USB 音箱固件音量修复工具集
+# OSK216 USB 音箱固件零依赖一键修复工具
 
-针对 **OSK216** USB 桌面音箱（杰理 **BR25 / AC696N**，`VID_4C4A&PID_4155`）的 SPI NOR Flash 提取、解密拆包、PI32v2 反汇编与定点机器码补丁工具集。
+**无需 Python、无需 Git、无需联网、无需管理员权限**，解压即用，解决 **OSK216** USB 桌面音箱（杰理 **BR25 / AC696N**，`VID_4C4A&PID_4155`）的两个原生固件缺陷：
 
-本补丁通过极小化的 6 处二进制修改（不修改原厂音频与蓝牙密钥分区），彻底解决两个固件原生缺陷：
-1. **提示音音量不受控且极大**：让开机、蓝牙模式、PC 模式等全部语音提示音**实时跟随机身物理旋钮**（支持 `0` 档完全静音与 `0..30` 全量程），不再写死在 `15` 档。
-2. **PC 模式开机音量未校准**：将机身物理旋钮（硬件 DAC 总音量）与操作系统音量（Windows CoreAudio 32-bit 浮点软件混音）彻底解耦，音箱内部 UAC 数字增益固定 `0 dB` 直通，**插拔或重启后立即以电脑当前音量播放，无需手动拖动滑块“校准”**。
+1. **提示音不再震耳欲聋**：开机、“蓝牙模式”、“PC 模式”等全部语音提示音**实时跟随机身物理旋钮大小**（支持拧到 `0` 档完全静音），不再写死在 15 档超大声。
+2. **PC 开机音量立即准确**：将**机身物理旋钮（总音量）**与 **Windows 音量滑块（系统软件混音）**彻底解耦，重新插拔或重启电脑后立刻按你设定的音量播放，**不用每次开机再手动拨一下电脑音量“校准”**。
 
-> 详细逆向分析与两级音量结构说明见 [docs/ANALYSIS.md](docs/ANALYSIS.md)。
-
----
-
-## ⚠️ 使用前安全警告
-
-1. **仅限同型号同版本固件**：`patch_firmware.py` 会严格校验每处目标地址的原厂指令字节，若你的设备并非相同版本固件，脚本会自动中止而不会生成错误镜像。**切勿跳过校验或强行刷写其他型号设备。**
-2. **先备份再操作**：务必通过 `scripts/dump_flash.py` 保存一份完整的 512 KiB 原始 Flash 备份并妥善保管，任何时候均可通过 `--restore` 一键还原。
-3. **绝对保护引导区**：`flash_sectors.py` 内置硬性保护，严禁擦写 `0x000000`–`0x001FFF`（含 `uboot.boot` 与 `isd_config.ini`），且刷写前会校验 `Chip Key == 0x3496` 与 `Flash ID == 0x00856013`，每擦写一个 4 KiB 扇区都会逐字节回读比对。
-4. **免责声明**：本仓库不包含任何原厂闭源二进制固件或音色文件；刷写固件存在变砖风险，操作后果请自行评估并承担。
+> 原理解析与反汇编细节见 [docs/ANALYSIS.md](docs/ANALYSIS.md)。
 
 ---
 
-## 硬件与兼容性对照
+## 小白三步一键使用（0 安装、0 依赖）
 
-| 项目 | 实测参数 |
-| :--- | :--- |
-| USB 设备标识 | `USB\VID_4C4A&PID_4155`（`BR25 UDISK USB Device`） |
-| 主控芯片 / 指令集 | JieLi **BR25 / AC696N**（PI32v2） |
-| SPI NOR Flash ID / 容量 | `0x00856013`（512 KiB / `0x80000`） |
-| SFC Chip Key | `0x3496` |
-| `app.bin` 大小 / XIP 基址 | `388438` 字节 / `0x01E00120`（Flash `0x002120`） |
+工具基于 Windows 10 / 11 系统**原生自带**的 `.NET Framework 4.x` 运行，核心逻辑全部集中在单文件 [src/Osk216Fix.cs](src/Osk216Fix.cs)（源码完全透明可审计）。
+
+1. **下载本项目**：点击本页右上角绿色按钮 **Code → Download ZIP**，把压缩包**完整解压**到任意文件夹（也可从 Releases 直接下载编译好的单个 `.exe`）。
+2. **连接音箱**：用 USB 数据线把 OSK216 音箱插到电脑上并**开机**。
+3. **双击运行**：双击文件夹里的 **`一键修复.bat`**，在弹出的中文窗口里输入 **`1`** 并按回车。
+
+程序会自动完成以下全部工作：
+- 从你的音箱里读取并永久保存一份 512 KiB **原厂固件备份**（`work\osk216_br25_flash.bin` 及带时间戳的副本）；
+- 严格校验你这台音箱的固件版本与每处原始机器码（若批次不符会自动中止，绝不乱刷）；
+- 打上 6 处修复补丁并重算全部 16 个分区 CRC16 校验值；
+- 经你确认 `Y` 后刷入 5 个改动扇区并逐字节回读校验；
+- 倒计时等待音箱重启并自动检测 Windows 音频端点状态。
+
+随时想还原回出厂固件？再次双击 **`一键修复.bat`**，输入 **`2`** 回车即可一键还原。
 
 ---
 
-## 快速开始（Windows PowerShell 5.1）
+## ⚠️ 使用前安全须知
 
-### 1. 安装依赖与第三方底层工具
+1. **只修同型号同固件批次**：补丁程序会严格比对 6 处目标机器码的原始字节。若你的音箱内部硬件或固件版本不同，程序会自动中止并保持原样，**绝不会误刷变砖**。
+2. **妥善保管原厂备份**：首次运行时生成在 `work\` 下的 `osk216_br25_flash.bin` 包含你的原厂固件和设备蓝牙数据，建议复制留存。
+3. **引导区绝对只读**：刷写逻辑硬性禁止擦写 `0x000000`–`0x001FFF` 引导区，并在擦写前核对 `Chip Key == 0x3496`、`Flash ID == 0x00856013`，每写入一个 4 KiB 扇区均做逐字节回读校验。
+4. **免责声明**：本仓库不包含任何原厂闭源程序或语音文件；刷写固件仍有一定风险，使用前请自行评估。
 
-脚本会在本仓库下的 `.venv/` 与 `third_party/` 中配置 Python 环境并拉取上游开源依赖（不会写入 Git 仓库）：
+---
 
-```powershell
-.\scripts\setup_deps.ps1
-```
+## 项目结构
 
-### 2. 提取原厂 512 KiB 固件备份
-
-将 OSK216 音箱通过 USB 连接电脑并处于开机工作状态（无需管理员权限，利用 `BR25 UDISK` SCSI 指令切入 `UBOOT1.00` 并加载 `br25loader.bin`）：
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\dump_flash.py
-```
-
-默认输出到 `work\osk216_br25_flash.bin` 并打印 SHA-256。请额外复制一份安全备份。
-
-### 3. （可选）解包与反汇编查阅
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\unpack_firmware.py
-.\.venv\Scripts\python.exe .\scripts\disasm_app.py --index
-.\.venv\Scripts\python.exe .\scripts\dump_asm_slice.py 1e39540-1e39668
-```
-
-### 4. 生成补丁镜像
-
-脚本会基于原厂备份解密 `0x002000`–`0x068700`、校验原字节、应用 6 处补丁、重算 `app.bin` 与 `app_area_head` 的 JLFS CRC16、反汇编回显补丁段并验证全部 16 个分区 CRC：
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\patch_firmware.py
-```
-
-默认生成 `work\osk216_br25_flash_patched.bin`，仅改动以下 5 个 4 KiB 扇区：
-`0x002000`、`0x03B000`、`0x03C000`、`0x044000`、`0x04B000`。
-
-### 5. 刷写到音箱
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\flash_sectors.py --file .\work\osk216_br25_flash_patched.bin
-```
-
-刷写完成后音箱会自动重启并播报提示音，等待约 8–10 秒待 Windows 重新识别 USB（`REV_0101`）即可。
-
-### 6. 验证 Windows CoreAudio 状态
-
-```powershell
-.\scripts\check_windows_audio.ps1
-```
-
-预期结果：
-- `扬声器 (OSK216)` 与 `Microphone (OSK216)` 状态均为 `OK`
-- `HwMask=0x2`（仅硬件静音，由 Windows 软件音量控制）
-- `Range=[-96.00, 0.00]`
-- Feature Unit ID=2 描述符显示 `0A 24 06 02 01 01 01 00 00 00`
-
-### 7. 一键还原原厂固件
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\flash_sectors.py --restore
+```text
+.
+├── 一键修复.bat                  # 小白双击入口（调用系统自带 .NET 编译并启动）
+├── src/Osk216Fix.cs              # 零依赖 C# 核心源码（SCSI 读写 + 加解密 + 补丁 + 校验）
+├── data/br25loader.bin           # BR25 USB Flash 读写加载器（MIT 协议，来自 jl-uboot-tool）
+├── .github/workflows/release.yml # GitHub Actions 自动构建单文件 .exe Release
+├── docs/ANALYSIS.md              # 详细逆向与双级音量架构分析文档
+└── research/                     # 可选：Python 拆包与 PI32v2 全量反汇编研究脚本
 ```
 
 ---
 
-## 致谢（上游开源工具）
+## 进阶命令行用法
 
-- [kagaimiq/jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool) — 杰理 USB SCSI UBOOT 协议与 BR25 Flash 读写实现
-- [kagaimiq/jl-misctools](https://github.com/kagaimiq/jl-misctools) — JLFS 解析、SFC/ENC 加解密、`jl_crc16` 与 `isd_config.ini` 密钥解码
-- [jvitkauskas/pi32v2-isa](https://github.com/jvitkauskas/pi32v2-isa) — 纯 Python PI32v2 指令集解码与反汇编工具
+如果更习惯命令行操作或已在 Release 下载了 `Osk216Fix.exe`：
+
+```powershell
+# 只读检测 USB 设备、CoreAudio HwMask 与实时 Feature Unit 描述符
+.\work\Osk216Fix.exe --check
+
+# 读取原厂固件
+.\work\Osk216Fix.exe --dump .\work\osk216_br25_flash.bin
+
+# 离线生成补丁镜像并校验 16 个 JLFS 分区 CRC
+.\work\Osk216Fix.exe --patch .\work\osk216_br25_flash.bin .\work\osk216_br25_flash_patched.bin
+
+# 刷入补丁 / 还原备份
+.\work\Osk216Fix.exe --flash .\work\osk216_br25_flash_patched.bin
+.\work\Osk216Fix.exe --restore .\work\osk216_br25_flash.bin
+```
+
+---
+
+## 致谢（开源协议说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）
+
+- [kagaimiq/jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool)（MIT）— `data/br25loader.bin` 与杰理 USB SCSI UBOOT 协议
+- [kagaimiq/jl-misctools](https://github.com/kagaimiq/jl-misctools) — JLFS 结构、SFC/ENC 算法、`jl_crc16` 参考
+- [jvitkauskas/pi32v2-isa](https://github.com/jvitkauskas/pi32v2-isa) — PI32v2 指令集解码与反汇编验证
 
 ## License
 
